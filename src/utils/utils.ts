@@ -1,3 +1,11 @@
+export function normalizeRouteCallsign(value: unknown): string | null {
+    if (typeof value !== "string") return null;
+
+    const callsign = value.trim().toUpperCase();
+    if (!callsign || callsign === "00000000" || /^@+$/.test(callsign)) return null;
+    return callsign;
+}
+
 export function formatTime(input: string): string {
     const date = new Date(input);
     return date.toLocaleTimeString('en-GB', {

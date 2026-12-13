@@ -52,20 +52,13 @@ export async function POST(request: Request): Promise<Response> {
 
     if (Array.isArray(body?.planes)) {
         const routeRequest = body as routeSetRequest;
-        const key = cacheKeyForBody({ type: 'routeSet', ...routeRequest });
-        const cached = apiCache.get(key);
-        if (cached && cached.expiresAt > Date.now()) {
-            return makeJsonResponse(cached.responseData, 'HIT');
-        }
-
         try {
             const routes = await getFlightDataByRouteSet(routeRequest);
-            apiCache.set(key, { expiresAt: Date.now() + CACHE_TTL_MS, responseData: routes });
-            return makeJsonResponse(routes, 'MISS');
+            return makeJsonResponse(routes, 'PER-CALLSIGN');
         } catch (error) {
             console.error("[API Route] Error in /api/flights route lookup:", error);
             return new Response(JSON.stringify({ error: "Failed to fetch route data for planes" }), {
-                status: 500,
+                status: 502,
                 headers: { 'Content-Type': 'application/json' },
             });
         }

@@ -3,10 +3,8 @@
 import { useState, useEffect, useRef, useMemo } from 'react';
 import { BoardContainer } from "@/components/boardContainer";
 import { LocationAircraftData, RouteResponseItem, routeSetRequestPlane } from "@/types/flights";
-import { calculateFlightStatus, estimateArrivalTime, classifyRouteByNearbyAirport } from "@/utils/utils";
+import { calculateFlightStatus, estimateArrivalTime, classifyRouteByNearbyAirport, normalizeRouteCallsign } from "@/utils/utils";
 
-
-const MAX_ATTEMPTS = 3;
 
 const isUsableRoute = (r: RouteResponseItem | null): r is RouteResponseItem =>
   !!r?.callsign &&
@@ -14,11 +12,12 @@ const isUsableRoute = (r: RouteResponseItem | null): r is RouteResponseItem =>
   !!r.airline_code &&
   r.airline_code !== "unknown";
 
+const MAX_VISIBLE_FLIGHTS_PER_KIND = 15;
+
 export default function Home() {
   const [knownRoutes, setKnownRoutes] = useState<Record<string, RouteResponseItem>>({});
   const knownRoutesRef = useRef<Record<string, RouteResponseItem>>(knownRoutes);
   const [activeFlights, setActiveFlights] = useState<LocationAircraftData[]>([])
-  const routeAttempts = useRef(new Map<string, number>())
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [geoStatus, setGeoStatus] = useState<string>('Default Belfast location is in use.');
@@ -55,12 +54,17 @@ export default function Home() {
     });
 
     if (!res.ok) {
+      console.error(`[CLIENT] POST /api/flights routes failed: ${res.status} ${res.statusText}`);
       throw new Error(`POST /api/flights routes failed: ${res.status} ${res.statusText}`);
     }
 
     const newRoutes: RouteResponseItem[] = await res.json();
+    if (!Array.isArray(newRoutes)) {
+      throw new Error("POST /api/flights routes returned an invalid response.");
+    }
+
     console.log("[CLIENT] POST /api/flights routes result:", newRoutes);
-    return newRoutes
+    return newRoutes;
   }
 
   const requestGeolocation = () => {
@@ -136,23 +140,21 @@ export default function Home() {
       const activeFlightsResponse = await callFlights(userPosition.lat, userPosition.lon);
       setActiveFlights(activeFlightsResponse);
 
-      const inRange = new Set(activeFlightsResponse.map(f => f.flight?.trim()));
-      routeAttempts.current.forEach((_, callsign) => {
-        if (!inRange.has(callsign)) routeAttempts.current.delete(callsign);
-      });
+      const inRange = new Set(activeFlightsResponse
+        .map(f => normalizeRouteCallsign(f.flight))
+        .filter((callsign): callsign is string => callsign !== null));
 
       const callsigns = Array.from(inRange).filter((callsign): callsign is string =>
-        !!callsign && !knownRoutesRef.current[callsign] && (routeAttempts.current.get(callsign) ?? 0) < MAX_ATTEMPTS
+        !knownRoutesRef.current[callsign]
       );
 
       if (callsigns.length > 0) {
-        callsigns.forEach(c => routeAttempts.current.set(c, (routeAttempts.current.get(c) ?? 0) + 1));
         console.log(`[CLIENT] Fetching routes for missing callsigns: ${callsigns.join(", ")}`);
 
         let resolved: RouteResponseItem[] = [];
         try {
           const newRoutes = await callRoutes(callsigns.map(callsign => ({ callsign, lat: 0, lng: 0 })));
-          resolved = (newRoutes ?? []).filter(isUsableRoute);
+          resolved = newRoutes.filter(isUsableRoute);
           setKnownRoutes(prev => ({
             ...prev,
             ...Object.fromEntries(resolved.map(r => [r.callsign, r]))
@@ -160,11 +162,6 @@ export default function Home() {
         } catch (err) {
           console.error("[CLIENT] Route lookup failed:", err);
         }
-
-        const resolvedSet = new Set(resolved.map(r => r.callsign));
-        callsigns
-          .filter(c => !resolvedSet.has(c) && routeAttempts.current.get(c) === MAX_ATTEMPTS)
-          .forEach(c => console.warn(`[CLIENT] Giving up on route for ${c} after ${MAX_ATTEMPTS} attempts`));
       }
 
       setLoading(false);
@@ -177,18 +174,25 @@ export default function Home() {
   }, [userPosition]);
 
   const displayFlights = useMemo(() => {
+    const visibleFlightCounts = {
+      DEPARTURE: 0,
+      ARRIVAL: 0,
+      OVERHEAD: 0,
+    };
+
     return activeFlights.flatMap((aircraft) => {
-      const callsign = aircraft.flight?.trim() ?? "";
+      const callsign = normalizeRouteCallsign(aircraft.flight);
+      if (!callsign) return [];
+
       const route: RouteResponseItem | null = knownRoutes[callsign] ?? null;
       if (!route) return [];
-      const status = calculateFlightStatus(aircraft, route);
-      const estimatedOff = estimateArrivalTime(aircraft, route);
-      let kind = "OVERHEAD"; // Default kind
-      let type = "UNKNOWN"; // Default type
-      if (userPosition) {
-        kind = classifyRouteByNearbyAirport(route, userPosition);
-        type = "Airline";
+
+      const kind = classifyRouteByNearbyAirport(route, userPosition);
+      if (kind === "UNKNOWN" || visibleFlightCounts[kind] >= MAX_VISIBLE_FLIGHTS_PER_KIND) {
+        return [];
       }
+
+      visibleFlightCounts[kind] += 1;
 
       return [{
         callsign,
@@ -196,10 +200,10 @@ export default function Home() {
         operator: route.airline_code ?? "",
         destination: { name: route._airports[1]?.name ?? "" },
         origin: { name: route._airports[0]?.name ?? "" },
-        status,
-        estimated_off: estimatedOff,
-        type: type,
-        kind: kind,
+        status: calculateFlightStatus(aircraft, route),
+        estimated_off: estimateArrivalTime(aircraft, route),
+        type: "Airline",
+        kind,
         routeInformation: route,
         aircraftLocationData: aircraft,
       }];
