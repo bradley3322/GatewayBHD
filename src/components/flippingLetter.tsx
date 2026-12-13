@@ -19,14 +19,15 @@ interface FlippingLetterProps {
     delay: number;
 }
 
-export const FlippingLetter = ({ finalChar, delay }: FlippingLetterProps) => {
+export const FlippingLetter = React.memo(function FlippingLetter({ finalChar, delay }: FlippingLetterProps) {
     const [currentChar, setCurrentChar] = useState(' ');
     const [flippingClass, setFlippingClass] = useState('');
 
     const CHAR_SET = useMemo(() => buildCharSet(finalChar), [finalChar]);
 
     useEffect(() => {
-        let intervalId: NodeJS.Timeout;
+        let intervalId: ReturnType<typeof setInterval> | undefined;
+        let classTimeoutId: ReturnType<typeof setTimeout> | undefined;
 
         const startFlipping = () => {
             let currentIndex = 0;
@@ -40,7 +41,8 @@ export const FlippingLetter = ({ finalChar, delay }: FlippingLetterProps) => {
                 }
                 setFlippingClass(styles.flip);
 
-                setTimeout(() => setFlippingClass(''), 300);
+                if (classTimeoutId) clearTimeout(classTimeoutId);
+                classTimeoutId = setTimeout(() => setFlippingClass(''), 300);
 
                 if (CHAR_SET[currentIndex] === finalChar.toUpperCase()) {
                     clearInterval(intervalId);
@@ -53,8 +55,9 @@ export const FlippingLetter = ({ finalChar, delay }: FlippingLetterProps) => {
         const delayTimeout = setTimeout(startFlipping, delay);
 
         return () => {
-            clearInterval(intervalId);
+            if (intervalId) clearInterval(intervalId);
             clearTimeout(delayTimeout);
+            if (classTimeoutId) clearTimeout(classTimeoutId);
         };
     }, [CHAR_SET, delay, finalChar]);
 
@@ -63,4 +66,4 @@ export const FlippingLetter = ({ finalChar, delay }: FlippingLetterProps) => {
             <span className={flippingClass}>{currentChar}</span>
         </span>
     );
-};
+});

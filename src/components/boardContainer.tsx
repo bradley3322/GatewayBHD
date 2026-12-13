@@ -2,16 +2,16 @@
 import { FlightBoardData } from '@/types/flights';
 import BoardElement from './boardElement';
 import { formatTime } from '@/utils/utils';
-import { useState } from 'react';
+import { memo, useMemo, useState } from 'react';
 import TitleCard from './titleCard';
 
-export const BoardContainer = ({ flights }: { flights: FlightBoardData[] }) => {
+export const BoardContainer = memo(function BoardContainer({ flights }: { flights: FlightBoardData[] }) {
     const [type, setType] = useState<'DEPARTURE' | 'ARRIVAL' | 'OVERHEAD'>('DEPARTURE');
 
-    const visibleFlights = flights
+    const visibleFlights = useMemo(() => flights
         .filter(flight => flight?.type === 'Airline')
         .filter(flight => flight?.kind === type)
-        .slice(0, 15);
+        .slice(0, 15), [flights, type]);
 
     // shared status text logic so mobile cards and desktop table stay in sync
     const getStatusText = (flight: FlightBoardData) => {
@@ -27,8 +27,8 @@ export const BoardContainer = ({ flights }: { flights: FlightBoardData[] }) => {
 
             {/* mobile stacked cards */}
             <div className="flex flex-col gap-3 sm:hidden">
-                {visibleFlights.map((flight, index) => (
-                    <div key={index} className="rounded-lg border border-gray-200 p-3 overflow-hidden">
+                {visibleFlights.map((flight) => (
+                    <div key={flight.callsign || flight.ident} className="rounded-lg border border-gray-200 p-3 overflow-hidden">
                         <div className="flex flex-wrap items-center gap-4 justify-between">
                             <BoardElement text={formatTime(flight?.estimated_off ?? '')} length={5} />
                             <BoardElement text={flight?.ident} length={7} />
@@ -48,8 +48,8 @@ export const BoardContainer = ({ flights }: { flights: FlightBoardData[] }) => {
 
             {/* tablet card grid */}
             <div className="hidden sm:grid lg:hidden grid-cols-2 gap-3">
-                {visibleFlights.map((flight, index) => (
-                    <div key={index} className="rounded-lg border border-gray-200 p-3 overflow-hidden">
+                {visibleFlights.map((flight) => (
+                    <div key={flight.callsign || flight.ident} className="rounded-lg border border-gray-200 p-3 overflow-hidden">
                         <div className="flex flex-wrap items-center gap-4 justify-between">
                             <BoardElement text={formatTime(flight?.estimated_off ?? '')} length={5} />
                             <BoardElement text={flight?.ident} length={7} />
@@ -77,9 +77,9 @@ export const BoardContainer = ({ flights }: { flights: FlightBoardData[] }) => {
                     </tr>
                 </thead>
                 <tbody>
-                    {visibleFlights.map((flight, index) => (
+                    {visibleFlights.map((flight) => (
                         <tr
-                            key={index}
+                            key={flight.callsign || flight.ident}
                             className=""
                         >
                             <td className='md:pr-3'><BoardElement text={formatTime(flight?.estimated_off ?? '')} length={5} /></td>
@@ -93,4 +93,4 @@ export const BoardContainer = ({ flights }: { flights: FlightBoardData[] }) => {
             </table>
         </div >
     );
-};
+});
